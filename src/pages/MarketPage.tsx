@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useMarketStore } from '@/stores/marketStore'
 import { useOrderBookStore } from '@/stores/orderbookStore'
@@ -12,7 +12,8 @@ import { MarketOrders } from '@/components/trading/MarketOrders'
 import { Trollbox } from '@/components/chat/Trollbox'
 import { toToken } from '@/lib/hyperliquid/encoding'
 import { getChatGroup } from '@/lib/chatGroup'
-import { parseExpiry } from '@/components/trading/charts/chartUtils'
+import { useIsPast } from '@/components/trading/charts/chartUtils'
+import { formatPriceCents } from '@/lib/marketFormat'
 
 type BookTab = 'book' | 'trades'
 
@@ -22,15 +23,21 @@ export function MarketPage() {
   const getSettledMarket = useMarketStore((s) => s.getSettledMarket)
   const fetchSettledMarket = useMarketStore((s) => s.fetchSettledMarket)
   const loading = useMarketStore((s) => s.loading)
+  const marketsError = useMarketStore((s) => s.error)
+  const marketsLoaded = useMarketStore((s) => s.allOutcomes.size > 0)
   const selectMarket = useMarketStore((s) => s.selectMarket)
   const tradeSide = useMarketStore((s) => s.tradeSide)
   const setFilter = useChatStore((s) => s.setFilter)
 
-  const [loadingSettledMarket, setLoadingSettledMarket] = useState(false)
+  // Outcome id whose settledOutcome lookup has finished
+  const [settledCheckedId, setSettledCheckedId] = useState<number | null>(null)
   const [bookOpen, setBookOpen] = useState(false)
   const [bookTab, setBookTab] = useState<BookTab>('book')
 
-  const marketId = id ? parseInt(id, 10) : null
+  // Strict: "12abc" or "x" is not a market id
+  const marketId = id && /^\d+$/.test(id) ? parseInt(id, 10) : null
+  // Until outcomeMeta has answered, an unknown id may just be unloaded
+  const metaReady = marketsLoaded || !!marketsError
 
   // Read market: active first, then settled cache
   const activeMarket = marketId !== null ? getMarket(marketId) : undefined
@@ -40,16 +47,13 @@ export function MarketPage() {
   // settleFraction is a decimal string in [0,1]: Yes pays settleFraction,
   // No pays 1-settleFraction. Protocol markets settle to exactly 0/1; deployer
   // templates may settle fractionally, so treat ≥0.5 as the Yes side winning.
-  const settleFraction = settled ? parseFloat(settledInfo!.settleFraction) : null
+  const rawFraction = settled ? parseFloat(settledInfo!.settleFraction) : NaN
+  const settleFraction = Number.isFinite(rawFraction) ? rawFraction : null
   const settlementResult = settleFraction === null ? null : (settleFraction >= 0.5 ? 'yes' : 'no')
 
-  const isExpired = useMemo(() => {
-    if (settled) return true
-    if (!market) return false
-    const expDate = parseExpiry(market.expiry)
-    if (!expDate) return false
-    return expDate.getTime() <= Date.now()
-  }, [market, settled])
+  const isExpired = useIsPast(market?.expiry, settled) || settled
+  const needsSettledLookup = metaReady && marketId !== null && !activeMarket && !settledInfo
+  const loadingSettledMarket = needsSettledLookup && settledCheckedId !== marketId
 
   const activeCoin = market
     ? (tradeSide === 'yes' ? market.yesCoin : market.noCoin)
@@ -77,11 +81,13 @@ export function MarketPage() {
 
   // Fetch settled outcome when market isn't active (initial load or mid-session settlement)
   useEffect(() => {
-    if (marketId !== null && !activeMarket && !settledInfo) {
-      setLoadingSettledMarket(true)
-      fetchSettledMarket(marketId).finally(() => setLoadingSettledMarket(false))
+    if (!needsSettledLookup) {
+      setSettledCheckedId(null)
+      return
     }
-  }, [marketId, !activeMarket, !settledInfo])
+    const checking = marketId
+    fetchSettledMarket(checking).finally(() => setSettledCheckedId(checking))
+  }, [marketId, needsSettledLookup])
 
   // Set chat filter to group key (e.g. "bo:BTC:1d") once market resolves
   useEffect(() => {
@@ -114,7 +120,7 @@ export function MarketPage() {
       }
     : undefined
 
-  if (loading || loadingSettledMarket) {
+  if (loading || (!metaReady && marketId !== null) || loadingSettledMarket) {
     return (
       <div className="card p-8 text-center">
         <div className="animate-pulse text-gray-400 text-sm">Loading market...</div>
@@ -135,14 +141,24 @@ export function MarketPage() {
 
   // Settled market view
   if (settled) {
+    // A fractional settlement pays both sides, so no single winner
+    const partial = settleFraction !== null && settleFraction > 0 && settleFraction < 1
     const winnerSide = settlementResult === 'yes' ? 0 : 1
     const winnerName = market.sideNames[winnerSide]
-    const winnerColor = winnerSide === 0 ? 'text-yes' : 'text-no'
-    const winnerBg = winnerSide === 0 ? 'bg-yes/10' : 'bg-no/10'
+    const winnerColor = partial || settlementResult === null ? 'text-amber-400' : winnerSide === 0 ? 'text-yes' : 'text-no'
+    const winnerBg = partial || settlementResult === null ? 'bg-amber-500/10' : winnerSide === 0 ? 'bg-yes/10' : 'bg-no/10'
+    const outcomeLabel = settlementResult === null
+      ? 'Resolved'
+      : partial
+        ? `${market.sideNames[0]} pays ${formatPriceCents(settleFraction!)}¢, ${market.sideNames[1]} pays ${formatPriceCents(1 - settleFraction!)}¢`
+        : `Outcome: ${winnerName}`
 
-    // Parse settlement price from details (e.g. "price:70082")
+    // Parse settlement price from details (e.g. "price:70082"); templates send "template"
     const detailsParsed = settledInfo!.details.split(':')
-    const settlementPrice = detailsParsed.length === 2 ? parseFloat(detailsParsed[1]) : undefined
+    const parsedPrice = detailsParsed.length === 2 ? parseFloat(detailsParsed[1]) : NaN
+    const settlementPrice = Number.isFinite(parsedPrice) ? parsedPrice : undefined
+    // Only price ladders have an underlying chart to show after settlement
+    const hasChart = market.class === 'priceBinary'
 
     return (
       <div>
@@ -150,12 +166,14 @@ export function MarketPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">
           {/* Left: Chart */}
-          <div className="lg:col-span-2">
-            <ChartContainer market={market} settled settlementPrice={settlementPrice} settlementResult={settlementResult} />
-          </div>
+          {hasChart && (
+            <div className="lg:col-span-2">
+              <ChartContainer key={market.outcomeId} market={market} settled settlementPrice={settlementPrice} settlementResult={settlementResult} />
+            </div>
+          )}
 
           {/* Right: Result card */}
-          <div>
+          <div className={hasChart ? '' : 'lg:col-span-3 lg:max-w-md lg:mx-auto lg:w-full'}>
             <div className="card p-6 text-center">
               <div className={`w-16 h-16 rounded-full ${winnerBg} flex items-center justify-center mx-auto mb-4`}>
                 <svg className={`w-8 h-8 ${winnerColor}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -163,7 +181,7 @@ export function MarketPage() {
                 </svg>
               </div>
               <div className={`text-lg font-bold ${winnerColor} mb-1`}>
-                Outcome: {winnerName}
+                {outcomeLabel}
               </div>
               {settlementPrice !== undefined && (
                 <div className={`text-sm font-mono ${winnerColor} mb-1`}>
@@ -186,13 +204,13 @@ export function MarketPage() {
   // Active market view
   return (
     <div>
-      <MarketHeader market={market} />
+      <MarketHeader key={market.outcomeId} market={market} />
 
       {/* Main grid: Chart + Trade Form */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">
         {/* Left column */}
         <div className={`${isExpired ? 'lg:col-span-3' : 'lg:col-span-2'} space-y-4`}>
-          <ChartContainer market={market} />
+          <ChartContainer key={market.outcomeId} market={market} />
 
           {/* Accordion: Book / Trades (hidden for expired markets) */}
           {!isExpired && (

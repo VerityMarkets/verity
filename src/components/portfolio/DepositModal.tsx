@@ -219,7 +219,8 @@ export function DepositModal({ onClose, initialTab = 'deposit' }: { onClose: () 
     setWithdrawing(true)
     try {
       const nonce = nextNonce()
-      const amountStr = amt.toFixed(2)
+      // Floor to cents; toFixed(2) can round above the balance
+      const amountStr = (Math.floor(amt * 100 + 1e-6) / 100).toFixed(2)
       const sig = await signWithdraw3(signer, address, amountStr, nonce)
 
       await postExchange({

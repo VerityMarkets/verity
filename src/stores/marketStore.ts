@@ -39,6 +39,7 @@ function isStale(m: ParsedMarket, now: number): boolean {
 
 // The template catalogue is static per network; fetch it once per session and
 // keep one Map built from it (rebuilt only when the array identity changes).
+let inflightFetch: Promise<void> | null = null
 let templatesOnce: Promise<OutcomeTemplate[]> | null = null
 let templateIndexCache: { list: OutcomeTemplate[]; map: TemplateMap } | null = null
 
@@ -100,6 +101,9 @@ export const useMarketStore = create<MarketStore>((set, get) => ({
   tradeSide: 'yes' as const,
 
   fetchMarkets: async () => {
+    // Callers (AppShell, HomePage, WS updates) share one request in flight
+    if (inflightFetch) return inflightFetch
+    inflightFetch = (async () => {
     const isInitial = get().markets.length === 0
     if (isInitial) set({ loading: true })
     set({ error: null })
@@ -170,6 +174,12 @@ export const useMarketStore = create<MarketStore>((set, get) => ({
     } catch (err) {
       set({ error: (err as Error).message, loading: false })
     }
+    })()
+    try {
+      await inflightFetch
+    } finally {
+      inflightFetch = null
+    }
   },
 
   subscribeMids: () => {
@@ -199,7 +209,9 @@ export const useMarketStore = create<MarketStore>((set, get) => ({
     })
   },
 
-  selectMarket: (id) => set({ selectedMarketId: id, tradeSide: 'yes' as const }),
+  // Keep the side a card/link already picked; only a deselect resets it.
+  selectMarket: (id) =>
+    set(id === null ? { selectedMarketId: null, tradeSide: 'yes' as const } : { selectedMarketId: id }),
 
   setTradeSide: (side) => set({ tradeSide: side }),
 

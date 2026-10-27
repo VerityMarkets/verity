@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { usePortfolioStore } from '@/stores/portfolioStore'
-import { useMarketStore } from '@/stores/marketStore'
+import { useOutcomeResolver } from './useOutcomeResolver'
 import { useAgentStore } from '@/stores/agentStore'
 import { useAccount } from 'wagmi'
 import { formatPriceCents } from '@/lib/marketFormat'
@@ -14,7 +14,12 @@ import toast from 'react-hot-toast'
 
 export function OpenOrders({ search = '' }: { search?: string }) {
   const openOrders = usePortfolioStore((s) => s.openOrders)
-  const getMarket = useMarketStore((s) => s.getMarket)
+  const resolve = useOutcomeResolver(
+    openOrders.flatMap((o) => {
+      const p = parseCoin(o.coin)
+      return p ? [p.outcomeId] : []
+    }),
+  )
   const { address } = useAccount()
   const getAgentSigner = useAgentStore((s) => s.getAgentSigner)
 
@@ -49,7 +54,7 @@ export function OpenOrders({ search = '' }: { search?: string }) {
   const filteredOrders = openOrders.filter((order) => {
     if (!search) return true
     const parsed = parseCoin(order.coin)
-    const market = parsed ? getMarket(parsed.outcomeId) : null
+    const market = parsed ? (resolve(parsed.outcomeId)?.market ?? null) : null
     if (!market) return true
     const q = search.toLowerCase()
     const displayName = formatMarketName(market)
@@ -85,7 +90,7 @@ export function OpenOrders({ search = '' }: { search?: string }) {
           <tbody>
             {filteredOrders.map((order) => {
               const parsed = parseCoin(order.coin)
-              const market = parsed ? getMarket(parsed.outcomeId) : null
+              const market = parsed ? (resolve(parsed.outcomeId)?.market ?? null) : null
               const sideName = market && parsed
                 ? market.sideNames[parsed.side] ?? 'Unknown'
                 : parsed ? (parsed.side === 0 ? 'Yes' : 'No') : order.coin

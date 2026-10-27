@@ -76,6 +76,10 @@ export function UnderlyingCandleChart({ underlying, targetPrice, periodMinutes, 
   useEffect(() => {
     if (!containerRef.current) return
 
+    let cancelled = false
+    lastCandleTimeRef.current = 0
+    lastCandleOHLC.current = null
+
     const baseOpts = getBaseChartOptions()
     const chart = createChart(containerRef.current, {
       ...baseOpts,
@@ -148,7 +152,7 @@ export function UnderlyingCandleChart({ underlying, targetPrice, periodMinutes, 
     }
 
     // For settled markets, scope chart to end shortly after expiry
-    const isSettled = settlementPrice !== undefined
+    const isSettled = !!expiry
     const expiryDate = expiry ? parseExpiry(expiry) : null
     const endTime = isSettled && expiryDate
       ? expiryDate.getTime() + 2 * 60 * 60 * 1000 // 2h after expiry
@@ -168,7 +172,8 @@ export function UnderlyingCandleChart({ underlying, targetPrice, periodMinutes, 
     const startTime = endTime - windowMs
 
     fetchMainnetCandles(underlying, interval, startTime, endTime).then((candles) => {
-      if (candles.length > 0) {
+      if (cancelled) return
+      if (Array.isArray(candles) && candles.length > 0) {
         const data = candles.map((c) => ({
           time: toLocalChartTime(c.t) as Time,
           open: parseFloat(c.o),
@@ -194,7 +199,7 @@ export function UnderlyingCandleChart({ underlying, targetPrice, periodMinutes, 
           series.attachPrimitive(new VerticalLinePrimitive(expiryLocal, lineColor))
         }
       }
-    })
+    }).catch(() => { /* chart stays empty */ })
 
     const resizeObserver = new ResizeObserver((entries) => {
       const { width, height } = entries[0].contentRect
@@ -203,6 +208,7 @@ export function UnderlyingCandleChart({ underlying, targetPrice, periodMinutes, 
     resizeObserver.observe(containerRef.current)
 
     return () => {
+      cancelled = true
       resizeObserver.disconnect()
       chart.remove()
       chartRef.current = null

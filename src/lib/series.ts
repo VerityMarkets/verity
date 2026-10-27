@@ -53,7 +53,7 @@ export const compactUsd = (n: number) =>
 
 export function seriesKey(m: ParsedMarket): string {
   if (m.kind === 'price' && m.underlying && m.period && m.expiry) {
-    return `${m.underlying}:${m.period}:${m.expiry}`
+    return `${m.underlying}:${m.period}:${m.expiry}:${m.venue ?? ''}`
   }
   if (m.questionId != null) return `q:${m.questionId}`
   return `single:${m.outcomeId}`

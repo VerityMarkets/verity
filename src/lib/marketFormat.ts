@@ -107,7 +107,8 @@ export function formatFillCents(price: number, side: 'ceil' | 'floor'): string {
   else if (cents >= 0.1 && cents <= 99.9) tickInv = 10
   else tickInv = 100
 
-  const tickCents = round(cents * tickInv) / tickInv
+  // Trim float noise first (0.07 * 100 = 7.000000000000001 would ceil to 8)
+  const tickCents = round(parseFloat((cents * tickInv).toFixed(6))) / tickInv
 
   // Boundary safety
   if (tickCents <= 0) {

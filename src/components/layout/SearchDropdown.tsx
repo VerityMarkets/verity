@@ -14,7 +14,9 @@ function marketTitle(m: ParsedMarket): string {
   if (m.class === 'priceBinary' && m.underlying && m.targetPrice) {
     return `Will ${m.underlying} be above $${m.targetPrice.toLocaleString()}?`
   }
-  if (m.class === 'priceBucket') return `Will ${m.name.replace(/^\S+\s/, `${m.underlying} settle `)}?`
+  if (m.class === 'priceBucket' && m.underlying && m.name.startsWith(`${m.underlying} `)) {
+    return `Will ${m.underlying} settle ${m.name.slice(m.underlying.length + 1)}?`
+  }
   if (m.questionName && m.questionName !== m.name) return `${m.name} — ${m.questionName}`
   return m.name
 }

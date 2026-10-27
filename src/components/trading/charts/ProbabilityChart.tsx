@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createChart, AreaSeries } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, Time } from 'lightweight-charts'
 import { fetchCandles, fetchRecentTrades } from '@/lib/hyperliquid/api'
-import { useMarketMid } from '@/hooks/useMarketMid'
+import { useMarketMid, useQuoteState } from '@/hooks/useMarketMid'
 import { formatPriceCents } from '@/lib/marketFormat'
 import { getBaseChartOptions, toLocalChartTime } from './chartUtils'
 
@@ -13,6 +13,9 @@ export function ProbabilityChart({ coin }: { coin: string }) {
   const lastTimeRef = useRef<number>(0)
   // Order-book mid when both sides are quoted; allMids otherwise.
   const mid = useMarketMid(coin)
+  // allMids reports 0.5 / 1.0 placeholders for empty and one-sided books, so
+  // only a two-sided book feeds the live line.
+  const { twoSided } = useQuoteState(coin)
 
   // Backfill mode: 'candles' (loaded from HL candleSnapshot) | 'trades' (loaded
   // from REST recentTrades) | 'pending' (waiting on candle fetch).
@@ -43,6 +46,10 @@ export function ProbabilityChart({ coin }: { coin: string }) {
     })
     seriesRef.current = series
 
+    // A fetch from the previous coin must not touch this chart
+    let cancelled = false
+    lastTimeRef.current = 0
+
     const now = Date.now()
     const dayAgo = now - 24 * 60 * 60 * 1000
 
@@ -50,7 +57,8 @@ export function ProbabilityChart({ coin }: { coin: string }) {
 
     fetchCandles(coin, '1m', dayAgo, now)
       .then((candles) => {
-        if (!candles || candles.length === 0) {
+        if (cancelled) return
+        if (!Array.isArray(candles) || candles.length === 0) {
           console.warn(
             `[ProbabilityChart] No candleSnapshot data for ${coin} (1m, 24h) — falling back to trades stream`,
           )
@@ -70,6 +78,7 @@ export function ProbabilityChart({ coin }: { coin: string }) {
         }
       })
       .catch((err) => {
+        if (cancelled) return
         console.error(
           `[ProbabilityChart] candleSnapshot failed for ${coin}:`,
           err,
@@ -84,6 +93,7 @@ export function ProbabilityChart({ coin }: { coin: string }) {
     resizeObserver.observe(containerRef.current)
 
     return () => {
+      cancelled = true
       resizeObserver.disconnect()
       chart.remove()
       chartRef.current = null
@@ -128,7 +138,7 @@ export function ProbabilityChart({ coin }: { coin: string }) {
   // Without this, sub-second mid updates pile dozens of points into the same
   // wall-clock minute and the x-axis auto-labels collapse to repeated "HH:MM".
   useEffect(() => {
-    if (!seriesRef.current || !mid) return
+    if (!seriesRef.current || !mid || !twoSided) return
     const value = mid
     if (isNaN(value)) return
 
@@ -141,7 +151,7 @@ export function ProbabilityChart({ coin }: { coin: string }) {
       time: minuteBucket as Time,
       value,
     })
-  }, [mid])
+  }, [mid, twoSided])
 
   return <div ref={containerRef} className="h-64 w-full" />
 }

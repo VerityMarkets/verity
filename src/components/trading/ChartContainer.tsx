@@ -8,7 +8,7 @@ import { UnderlyingCandleChart } from './charts/UnderlyingCandleChart'
 import { ChartTypeSelector } from './charts/ChartTypeSelector'
 import { ChartHeader } from './charts/ChartHeader'
 import { ChartCountdown } from './charts/ChartCountdown'
-import { parseExpiry, parsePeriodMinutes } from './charts/chartUtils'
+import { parsePeriodMinutes, useIsPast } from './charts/chartUtils'
 import { formatPriceCents } from '@/lib/marketFormat'
 import { useMarketMid, useQuoteState } from '@/hooks/useMarketMid'
 import { VerityWordmark } from '@/components/VerityWordmark'
@@ -57,12 +57,7 @@ export function ChartContainer({ market, settled, settlementPrice, settlementRes
     : (isShortBinary ? 'ticker' : 'probability')
   const [chartType, setChartType] = useState<ChartType>(defaultChart)
 
-  const isExpired = useMemo(() => {
-    if (settled) return true
-    const expDate = parseExpiry(market.expiry)
-    if (!expDate) return false
-    return expDate.getTime() <= Date.now()
-  }, [market.expiry, settled])
+  const isExpired = useIsPast(market.expiry, settled) || !!settled
 
   const currentPrice = mid ? parseFloat(mid) : 0
 
@@ -158,7 +153,8 @@ function ProbabilityHeader({
   const quote = useQuoteState(coin)
   const pct = quote.loaded && !quote.quoted ? '—' : formatPriceCents(midVal)
   const isUp = tradeSide === 'yes'
-  const direction = isUp ? 'UP' : 'DOWN'
+  // Price ladders read Up/Down; every other market names its own sides.
+  const direction = market.kind === 'price' ? (isUp ? 'UP' : 'DOWN') : (market.sideNames[isUp ? 0 : 1] ?? '').toUpperCase()
   const dirColor = isUp ? 'text-yes' : 'text-no'
 
   return (

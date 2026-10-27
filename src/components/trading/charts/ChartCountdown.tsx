@@ -28,11 +28,17 @@ function CountdownTimer({ expiry }: { expiry: string }) {
     const update = () => {
       const ms = Math.max(0, expiryDate.getTime() - Date.now())
       const totalSecs = Math.floor(ms / 1000)
+      const days = Math.floor(totalSecs / 86400)
       const hours = Math.floor(totalSecs / 3600)
       const mins = Math.floor((totalSecs % 3600) / 60)
       const secs = totalSecs % 60
 
-      if (hours > 0) {
+      if (days >= 2) {
+        setParts([
+          { value: String(days).padStart(2, '0'), label: 'DAYS' },
+          { value: String(hours % 24).padStart(2, '0'), label: 'HRS' },
+        ])
+      } else if (hours > 0) {
         setParts([
           { value: String(hours).padStart(2, '0'), label: 'HRS' },
           { value: String(mins).padStart(2, '0'), label: 'MINS' },

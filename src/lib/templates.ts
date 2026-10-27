@@ -153,7 +153,7 @@ export function roleSideNames(template: OutcomeTemplate | undefined): string[] |
   return undefined
 }
 
-/** "20260901-1200" → "Sep 1, 12:00 PM" in the viewer's timezone. */
+/** "20260901-1200" → "Sep 1, 12:00 PM" in the viewer's timezone (year added when not current). */
 function formatDateTime(v: string): string {
   if (!isTimestamp(v)) return v
   const d = new Date(
@@ -161,30 +161,74 @@ function formatDateTime(v: string): string {
   )
   if (Number.isNaN(d.getTime())) return v
   return d
-    .toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })
+    .toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}),
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
     .replace(/\bam\b/i, 'AM')
     .replace(/\bpm\b/i, 'PM')
 }
 
+/** `xyz:LLY` → `LLY`; bare tickers pass through. */
+function stripDex(v: string): string {
+  const i = v.lastIndexOf(':')
+  return i === -1 ? v : v.slice(i + 1)
+}
+
+/** 1450 → "$1,450"; non-numeric values pass through. */
+function formatUsd(v: string): string {
+  const n = Number(v)
+  return v.trim() !== '' && Number.isFinite(n)
+    ? '$' + n.toLocaleString(undefined, { maximumFractionDigits: 6 })
+    : v
+}
+
 /**
- * Keyword values as they should appear in a *title*: templates declare their
- * keyword types, so a `dateTime` renders as a date instead of `20260901-1200`.
- * Rules prose is left alone — it says "{time} UTC" and means it.
+ * Keyword values as they should appear in prose: a `dateTime` renders as a
+ * local date instead of `20260901-1200`, a `hlPerp` loses its dex prefix, and
+ * the price keywords of a perp-price template reads as dollars.
  */
 export function humanizeKeywords(
   template: OutcomeTemplate | undefined,
   kv: Record<string, string>,
 ): Record<string, string> {
   if (!template) return kv
+  const keywords = template.keywords ?? []
+  const hasPerp = keywords.some(([, type]) => type === 'hlPerp')
   let out = kv
-  for (const [key, type] of template.keywords ?? []) {
-    if (type !== 'dateTime' || !kv[key]) continue
-    const pretty = formatDateTime(kv[key])
-    if (pretty === kv[key]) continue
+  for (const [key, type] of keywords) {
+    const v = kv[key]
+    if (!v) continue
+    let pretty = v
+    if (type === 'dateTime') pretty = formatDateTime(v)
+    else if (type === 'hlPerp') pretty = stripDex(v)
+    else if (hasPerp && (key === 'threshold' || key === 'target' || key === 'high' || key === 'low')) pretty = formatUsd(v)
+    if (pretty === v) continue
     if (out === kv) out = { ...kv }
     out[key] = pretty
   }
   return out
+}
+
+/**
+ * Render a template's rules prose. Keywords are humanized like the title, and
+ * the literal " UTC" templates write after a dateTime is dropped because the
+ * date is now shown in the viewer's timezone.
+ */
+export function renderTemplateText(
+  template: OutcomeTemplate,
+  text: string,
+  kv: Record<string, string>,
+): string {
+  let src = text
+  for (const [key, type] of template.keywords ?? []) {
+    if (type === 'dateTime') src = src.split(`{${key}} UTC`).join(`{${key}}`)
+  }
+  return squashSpaces(fillTemplate(src, humanizeKeywords(template, kv)))
 }
 
 export interface NamedSpec {

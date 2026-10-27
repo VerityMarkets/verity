@@ -87,13 +87,28 @@ export const usePortfolioStore = create<PortfolioStore>((set, get) => ({
   abstraction: null,
 
   subscribePortfolio: (address: string) => {
-    set({ userAddress: address, loading: true, hasMoreFills: true, fillsCursor: null })
+    // Drop the previous wallet's data so nothing stale shows while loading
+    set({
+      userAddress: address,
+      loading: true,
+      spotBalances: {},
+      spotAvailable: {},
+      balances: [],
+      openOrders: [],
+      fills: [],
+      loadingMore: false,
+      hasMoreFills: true,
+      fillsCursor: null,
+      perpsWithdrawable: 0,
+      abstraction: null,
+    })
 
     // --- spotState WS: balance snapshots & updates ---
     hlWebSocket.subscribe(
       'spotState',
       { type: 'spotState', user: address, ignorePortfolioMargin: false },
       (data) => {
+        if (get().userAddress !== address) return
         const wsData = data as { spotState?: { balances: SpotBalance[] }; balances?: SpotBalance[] }
         const balances = wsData.spotState?.balances ?? wsData.balances
         if (balances) {
@@ -116,6 +131,7 @@ export const usePortfolioStore = create<PortfolioStore>((set, get) => ({
       'userFills',
       { type: 'userFills', user: address, aggregateByTime: true },
       (data) => {
+        if (get().userAddress !== address) return
         const wsData = data as { isSnapshot?: boolean; fills?: Fill[] } | Fill[]
         let fills: Fill[]
         let isSnapshot = false
@@ -152,6 +168,7 @@ export const usePortfolioStore = create<PortfolioStore>((set, get) => ({
       'openOrders',
       { type: 'openOrders', user: address, dex: '' },
       (data) => {
+        if (get().userAddress !== address) return
         const wsData = data as { orders?: OpenOrder[] }
         if (!wsData?.orders) return
         const next = wsData.orders.filter((o) => o.coin.startsWith('#'))
@@ -168,6 +185,8 @@ export const usePortfolioStore = create<PortfolioStore>((set, get) => ({
     hlWebSocket.unsubscribe('userFills')
     set({
       userAddress: null,
+      loading: false,
+      loadingMore: false,
       spotBalances: {},
       spotAvailable: {},
       balances: [],
@@ -223,6 +242,9 @@ export const usePortfolioStore = create<PortfolioStore>((set, get) => ({
         startTime = last
       }
 
+      // Wallet changed mid-fetch — discard
+      if (get().userAddress !== userAddress) return
+
       const swapCoin = swapCoinForQuote()
       const relevant = [...rawByTid.values()]
         .filter((f) => isRelevantFill(f, swapCoin))
@@ -240,7 +262,7 @@ export const usePortfolioStore = create<PortfolioStore>((set, get) => ({
         loadingMore: false,
       })
     } catch {
-      set({ loadingMore: false })
+      if (get().userAddress === userAddress) set({ loadingMore: false })
     }
   },
 

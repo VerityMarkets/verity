@@ -25,7 +25,9 @@ import { AboutPage } from './pages/AboutPage'
 
 const config = getDefaultConfig({
   appName: 'Verity',
-  projectId: 'verity-prediction-markets',
+  // Reown (WalletConnect) Cloud id. Without a real one, injected wallets still
+  // work but QR / mobile wallet connections fail.
+  projectId: import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || 'verity-prediction-markets',
   chains: IS_TESTNET ? [arbitrumSepolia] : [arbitrum],
   transports: IS_TESTNET
     ? { [arbitrumSepolia.id]: http() }

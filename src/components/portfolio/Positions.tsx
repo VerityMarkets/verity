@@ -2,13 +2,19 @@ import { Link } from 'react-router-dom'
 import { usePortfolioStore } from '@/stores/portfolioStore'
 import { useMarketStore } from '@/stores/marketStore'
 import { parseToken } from '@/lib/hyperliquid/encoding'
+import { useOutcomeResolver, markPrice } from './useOutcomeResolver'
 import { formatMarketName, formatPriceCents } from '@/lib/marketFormat'
 
 export function Positions({ search = '' }: { search?: string }) {
   const balances = usePortfolioStore((s) => s.balances)
-  const allOutcomes = useMarketStore((s) => s.allOutcomes)
-  const getSettledMarket = useMarketStore((s) => s.getSettledMarket)
   const mids = useMarketStore((s) => s.mids)
+
+  const resolve = useOutcomeResolver(
+    balances.flatMap((b) => {
+      const p = parseToken(b.coin)
+      return p ? [p.outcomeId] : []
+    }),
+  )
 
   const positions = balances
     .filter((b) => parseFloat(b.total) > 0)
@@ -16,22 +22,29 @@ export function Positions({ search = '' }: { search?: string }) {
       const parsed = parseToken(b.coin)
       if (!parsed) return null
 
-      // Resolve any outcome (incl. multi-outcome question buckets and the
-      // settled cache) so a holding is never silently dropped from the table.
-      const market = allOutcomes.get(parsed.outcomeId) ?? getSettledMarket(parsed.outcomeId)?.market
-      if (!market) return null
+      // Live, question-bucket and settled outcomes all resolve here. Until the
+      // settled lookup lands the row shows a placeholder instead of vanishing.
+      const resolved = resolve(parsed.outcomeId)
+      const market = resolved?.market ?? null
 
-      const sideName = market.sideNames[parsed.side] ?? `Side ${parsed.side}`
-      const coin = parsed.side === 0 ? market.yesCoin : market.noCoin
-      const currentPrice = mids[coin] ? parseFloat(mids[coin]) : 0
-      const entryPrice = parseFloat(b.entryNtl) / parseFloat(b.total)
-      const pnl = (currentPrice - entryPrice) * parseFloat(b.total)
+      const sideName = market
+        ? (market.sideNames[parsed.side] ?? `Side ${parsed.side}`)
+        : parsed.side === 0 ? 'Yes' : 'No'
+      const coin = parsed.side === 0 ? market?.yesCoin : market?.noCoin
+      const settled = resolved?.settleFraction !== undefined
+      const currentPrice = markPrice(parsed.side, coin ? mids[coin] : mids['#' + b.coin.slice(1)], resolved?.settleFraction)
+      const total = parseFloat(b.total)
+      const entryRaw = parseFloat(b.entryNtl) / total
+      const entryPrice = Number.isFinite(entryRaw) ? entryRaw : null
+      const pnl = currentPrice !== null && entryPrice !== null ? (currentPrice - entryPrice) * total : null
 
       return {
         ...b,
+        outcomeId: parsed.outcomeId,
         market,
         sideName,
         side: parsed.side,
+        settled,
         currentPrice,
         entryPrice,
         pnl,
@@ -41,6 +54,7 @@ export function Positions({ search = '' }: { search?: string }) {
     .filter((pos) => {
       if (!search || !pos) return true
       const q = search.toLowerCase()
+      if (!pos.market) return false
       const displayName = formatMarketName(pos.market)
       return (
         displayName.toLowerCase().includes(q) ||
@@ -83,11 +97,12 @@ export function Positions({ search = '' }: { search?: string }) {
                 >
                   <td className="px-4 py-3">
                     <Link
-                      to={`/market/${pos.market.outcomeId}`}
+                      to={`/market/${pos.outcomeId}`}
                       className="text-sm text-gray-200 hover:text-amber-400 transition-colors"
                     >
-                      <span className="text-xs text-gray-500 font-mono mr-1.5">#{pos.market.outcomeId}</span>
-                      {formatMarketName(pos.market)}
+                      <span className="text-xs text-gray-500 font-mono mr-1.5">#{pos.outcomeId}</span>
+                      {pos.market ? formatMarketName(pos.market) : `Outcome ${pos.outcomeId}`}
+                      {pos.settled && <span className="ml-1.5 text-[10px] text-gray-500 uppercase font-mono">Settled</span>}
                     </Link>
                   </td>
                   <td className="px-4 py-3">
@@ -105,17 +120,17 @@ export function Positions({ search = '' }: { search?: string }) {
                     {parseFloat(pos.total).toFixed(0)}
                   </td>
                   <td className="px-4 py-3 text-right text-sm text-gray-400 font-mono">
-                    {formatPriceCents(pos.entryPrice)}¢
+                    {pos.entryPrice !== null ? `${formatPriceCents(pos.entryPrice)}¢` : '—'}
                   </td>
                   <td className="px-4 py-3 text-right text-sm text-gray-200 font-mono">
-                    {formatPriceCents(pos.currentPrice)}¢
+                    {pos.currentPrice !== null ? `${formatPriceCents(pos.currentPrice)}¢` : '—'}
                   </td>
                   <td
                     className={`px-4 py-3 text-right text-sm font-mono font-medium ${
-                      pos.pnl >= 0 ? 'text-yes' : 'text-no'
+                      pos.pnl === null ? 'text-gray-500' : pos.pnl >= 0 ? 'text-yes' : 'text-no'
                     }`}
                   >
-                    {pos.pnl >= 0 ? '+' : ''}${pos.pnl.toFixed(2)}
+                    {pos.pnl === null ? '—' : `${pos.pnl >= 0 ? '+' : '-'}$${Math.abs(pos.pnl).toFixed(2)}`}
                   </td>
                 </tr>
               )

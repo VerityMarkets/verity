@@ -53,6 +53,13 @@ export function TradeForm({ market }: { market: ParsedMarket }) {
   const loadAgent = useAgentStore((s) => s.load)
   const clearAgent = useAgentStore((s) => s.clear)
 
+  // Navigating between markets reuses this component; drop the previous
+  // market's price and size so they never carry over to the new one.
+  useEffect(() => {
+    setPrice('')
+    setShares('')
+  }, [market.outcomeId])
+
   // Load agent from localStorage when wallet connects
   useEffect(() => {
     if (address) {
@@ -72,11 +79,8 @@ export function TradeForm({ market }: { market: ParsedMarket }) {
     const coin = posSide === 'yes' ? market.yesCoin : market.noCoin
     const book = useOrderBookStore.getState().books[coin]
     const bestBid = book?.bids?.length ? parseFloat(book.bids[0].px) : 0
-    const mid = useMarketStore.getState().mids[coin]
-    const midPrice = mid ? parseFloat(mid) : 0.5
-    const fillPrice = bestBid > 0 ? bestBid : midPrice
-    // Sell sweep — floor to a valid sub-cent limit if needed
-    setPrice(formatFillCents(fillPrice, 'floor'))
+    // Sell sweep — floor to a valid sub-cent limit; no bid leaves the price for the user
+    setPrice(bestBid > 0 ? formatFillCents(bestBid, 'floor') : '')
   }, [setTradeSide, market.yesCoin, market.noCoin])
 
   useEffect(() => {
@@ -143,8 +147,15 @@ export function TradeForm({ market }: { market: ParsedMarket }) {
   const yesSideEmpty = !!yesBook && (orderType === 'buy' ? yesBook.asks.length === 0 : yesBook.bids.length === 0)
   const noSideEmpty = !!noBook && (orderType === 'buy' ? noBook.asks.length === 0 : noBook.bids.length === 0)
 
+  // An empty price input sweeps the touch. Without a touch level there is no
+  // real price to fall back on (allMids may hold a 0.5 placeholder).
+  const hasTouch = side === 'yes'
+    ? (orderType === 'buy' ? yesBestAsk : yesBestBid) > 0
+    : (orderType === 'buy' ? noBestAsk : noBestBid) > 0
+  const effectivePriceStr = price || (hasTouch ? midPriceStr : '')
+
   // Price in decimal (0-1) — parseFloat so the input accepts decimal cents
-  const priceCents = price ? parseFloat(price) : parseFloat(midPriceStr)
+  const priceCents = effectivePriceStr ? parseFloat(effectivePriceStr) : 0
   const priceDecimal = priceCents / 100
 
   // Shares → derived values (outcome tokens have integer sizes)
@@ -236,13 +247,22 @@ export function TradeForm({ market }: { market: ParsedMarket }) {
       return
     }
     // Decimal-exact cents → wire price, validated against HL price rules
-    const wire = centsToWirePrice(price || midPriceStr)
+    const wire = centsToWirePrice(effectivePriceStr)
     if ('error' in wire) {
       toast.error(wire.error)
       return
     }
     if (belowMin) {
       toast.error(`Order must be worth at least ${MIN_ORDER_VALUE} ${outcomeQuoteCoin}`)
+      return
+    }
+
+    if (orderType === 'sell' && shareCount > Math.floor(positionAvailable)) {
+      toast.error(`You only have ${Math.floor(positionAvailable)} shares available to sell`)
+      return
+    }
+    if (orderType === 'buy' && total > quoteAvailable + 1e-9) {
+      toast.error(`Insufficient ${outcomeQuoteCoin} balance`)
       return
     }
 
@@ -311,7 +331,7 @@ export function TradeForm({ market }: { market: ParsedMarket }) {
       <div className="flex border-b border-white/5 mb-4">
         <button
           type="button"
-          onClick={() => setOrderType('buy')}
+          onClick={() => { setOrderType('buy'); setPrice('') }}
           className={`flex-1 pb-2 text-sm font-semibold transition-all border-b-2 ${
             orderType === 'buy'
               ? 'text-white border-amber-400'
@@ -322,7 +342,7 @@ export function TradeForm({ market }: { market: ParsedMarket }) {
         </button>
         <button
           type="button"
-          onClick={() => setOrderType('sell')}
+          onClick={() => { setOrderType('sell'); setPrice('') }}
           className={`flex-1 pb-2 text-sm font-semibold transition-all border-b-2 ${
             orderType === 'sell'
               ? 'text-white border-amber-400'

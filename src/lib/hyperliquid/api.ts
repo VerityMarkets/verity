@@ -40,11 +40,11 @@ export async function postExchange(body: Record<string, unknown>): Promise<unkno
     throw new Error(data.response || 'Unknown exchange error')
   }
 
-  // For order responses, check individual order statuses
-  if (data.response?.type === 'order' && data.response?.data?.statuses) {
-    const statuses = data.response.data.statuses
+  // Order and cancel responses report per-item errors inside an "ok" envelope
+  const statuses = data.response?.data?.statuses
+  if (Array.isArray(statuses)) {
     for (const s of statuses) {
-      if (s.error) {
+      if (s && typeof s === 'object' && s.error) {
         throw new Error(s.error)
       }
     }

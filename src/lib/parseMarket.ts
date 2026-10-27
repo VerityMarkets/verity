@@ -1,14 +1,13 @@
 import { toCoin, toAssetId } from '@/lib/hyperliquid/encoding'
 import {
   deadlineOf,
-  fillTemplate,
   looksLikeKv,
   parseKv,
   parseMetadata,
+  renderTemplateText,
   resolveSideNames,
   resolveTemplateName,
   scheduledOf,
-  squashSpaces,
   stripMetadata,
   templateCategory,
   templateIdOf,
@@ -166,12 +165,12 @@ export function outcomeToParsedMarket(
     description = q ? q.description : o.description
   } else {
     const ownDesc = template
-      ? squashSpaces(fillTemplate(stripMetadata(template.description), kv))
+      ? renderTemplateText(template, stripMetadata(template.description), kv)
       : stripMetadata(o.description)
     const parentDesc = !q
       ? ''
       : questionTemplate
-        ? squashSpaces(fillTemplate(stripMetadata(questionTemplate.description), kv))
+        ? renderTemplateText(questionTemplate, stripMetadata(questionTemplate.description), kv)
         : stripMetadata(q.description)
     description = isFallback ? parentDesc : ownDesc || parentDesc
   }

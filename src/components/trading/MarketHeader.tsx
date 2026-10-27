@@ -87,7 +87,7 @@ export function MarketHeader({ market, settled, settlementResult, settleFraction
                 Resolved
               </span>
             )}
-            {isRecurring && !settled && (
+            {isRecurring && !settled && market.period && (
               <span className="text-[10px] font-semibold text-gray-400 bg-surface-3 px-1.5 rounded leading-4">
                 {market.period}
               </span>
@@ -110,7 +110,7 @@ export function MarketHeader({ market, settled, settlementResult, settleFraction
             <div className="text-xs text-gray-500 leading-snug">{kicker}</div>
           )}
 
-          <h1 className="text-lg font-bold text-gray-100">
+          <h1 className="text-lg font-bold text-gray-100 break-words">
             {isRecurring ? (
               <>
                 {isBinary
@@ -127,11 +127,10 @@ export function MarketHeader({ market, settled, settlementResult, settleFraction
             )}
           </h1>
 
-          {/* Only price markets settle on a perp mark; everything else names an
-              official source instead. Permissionless price templates
-              (`perp:BTC`) get the same link — `xyz:`-prefixed perps resolve to
-              no bare ticker and so fall through. */}
-          {market.category === 'price' && market.underlying && (
+          {/* Only the protocol price ladders settle on the HL perp mark.
+              Permissionless price templates name their own oracle in the
+              description (Pyth, a venue mark…), so they get no link here. */}
+          {market.kind === 'price' && market.underlying && (
             <div className="flex items-center gap-1.5 mt-1">
               <span className="text-[10px] text-gray-500">Oracle:</span>
               <a
@@ -166,7 +165,7 @@ export function MarketHeader({ market, settled, settlementResult, settleFraction
           </div>
         </div>
 
-        <div className="flex items-center gap-4 shrink-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:shrink-0">
           {/* Position pills — click to prefill sell */}
           {yesShares > 0 && (
             <button

@@ -783,14 +783,16 @@ export function UnderlyingTickerChart({ underlying, targetPrice, yesCoin, noCoin
 
   // Pre-fill with 1m candles, then sample live
   useEffect(() => {
+    let cancelled = false
     dataRef.current = []
+    animRef.current = { fromValue: 0, toValue: 0, startTs: 0 }
 
     const now = Date.now()
     // Fetch 1m candles for the last 2 minutes — sparse but covers full window
     fetchMainnetCandles(underlying, '1m', now - 120_000, now)
       .catch(() => [])
       .then((candles) => {
-        if (!Array.isArray(candles) || candles.length === 0) return
+        if (cancelled || !Array.isArray(candles) || candles.length === 0) return
         const points: PricePoint[] = []
         for (const c of candles) {
           points.push({ ts: c.t, value: parseFloat(c.o) })
@@ -837,7 +839,10 @@ export function UnderlyingTickerChart({ underlying, targetPrice, yesCoin, noCoin
 
     addPoint()
     const interval = setInterval(addPoint, SAMPLE_MS)
-    return () => clearInterval(interval)
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
   }, [underlying])
 
   return (

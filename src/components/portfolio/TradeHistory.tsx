@@ -1,4 +1,3 @@
-import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { usePortfolioStore } from '@/stores/portfolioStore'
 import { useMarketStore } from '@/stores/marketStore'
@@ -6,6 +5,7 @@ import { formatPriceCents } from '@/lib/marketFormat'
 import { parseCoin } from '@/lib/hyperliquid/encoding'
 import { formatMarketName } from '@/components/trading/charts/chartUtils'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { useOutcomeResolver } from './useOutcomeResolver'
 import type { ParsedMarket } from '@/lib/hyperliquid/types'
 
 function timeAgo(ts: number): string {
@@ -42,32 +42,18 @@ export function TradeHistory({ search = '' }: { search?: string }) {
   const loadMoreFills = usePortfolioStore((s) => s.loadMoreFills)
   const loadingMore = usePortfolioStore((s) => s.loadingMore)
   const hasMoreFills = usePortfolioStore((s) => s.hasMoreFills)
-  const allOutcomes = useMarketStore((s) => s.allOutcomes)
-  const getSettledMarket = useMarketStore((s) => s.getSettledMarket)
-  const fetchSettledMarket = useMarketStore((s) => s.fetchSettledMarket)
   const quoteCoin = useMarketStore((s) => s.outcomeQuoteCoin) || 'USDC'
 
-  // Collect outcome IDs from fills that aren't in active markets → fetch settled data
-  const missingOutcomeIds = useMemo(() => {
-    const ids = new Set<number>()
-    for (const fill of fills) {
-      if (fill.coin.startsWith('@')) continue
-      const parsed = parseCoin(fill.coin)
-      if (!parsed) continue
-      if (!allOutcomes.has(parsed.outcomeId)) ids.add(parsed.outcomeId)
-    }
-    return ids
-  }, [fills, allOutcomes])
+  // Fills for outcomes no longer listed resolve through the settled cache
+  const resolve = useOutcomeResolver(
+    fills.flatMap((f) => {
+      const p = f.coin.startsWith('@') ? null : parseCoin(f.coin)
+      return p ? [p.outcomeId] : []
+    }),
+  )
 
-  useEffect(() => {
-    for (const id of missingOutcomeIds) {
-      fetchSettledMarket(id)
-    }
-  }, [missingOutcomeIds, fetchSettledMarket])
-
-  // Helper: resolve market from active or settled cache
   function resolveMarket(outcomeId: number): ParsedMarket | undefined {
-    return allOutcomes.get(outcomeId) ?? getSettledMarket(outcomeId)?.market
+    return resolve(outcomeId)?.market
   }
 
   const filteredFills = fills.filter((fill) => {

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { ColorType } from 'lightweight-charts'
 import type { DeepPartial, ChartOptions } from 'lightweight-charts'
 import type { ParsedMarket } from '@/lib/hyperliquid/types'
@@ -46,12 +47,30 @@ export function getBaseChartOptions(): DeepPartial<ChartOptions> {
   }
 }
 
-/** Offset in seconds to shift UTC timestamps to local time for lightweight-charts */
-export const LOCAL_TZ_OFFSET_SEC = new Date().getTimezoneOffset() * -60
-
-/** Convert a UTC millisecond timestamp to a lightweight-charts local Time value */
+/**
+ * Convert a UTC millisecond timestamp to a lightweight-charts local Time value.
+ * The offset is taken at the timestamp itself so history that crosses a DST
+ * change still lines up with the wall clock.
+ */
 export function toLocalChartTime(utcMs: number): number {
-  return Math.floor(utcMs / 1000) + LOCAL_TZ_OFFSET_SEC
+  return Math.floor(utcMs / 1000) - new Date(utcMs).getTimezoneOffset() * 60
+}
+
+/** True once the expiry string is in the past; flips on its own when the deadline passes. */
+export function useIsPast(expiry: string | undefined, skip = false): boolean {
+  const deadline = !skip && expiry ? (parseExpiry(expiry)?.getTime() ?? null) : null
+  const [, tick] = useState(0)
+
+  useEffect(() => {
+    if (deadline === null) return
+    const wait = deadline - Date.now()
+    // setTimeout overflows past ~24.8 days and fires immediately
+    if (wait <= 0 || wait > 2_000_000_000) return
+    const t = setTimeout(() => tick((n) => n + 1), wait + 50)
+    return () => clearTimeout(t)
+  }, [deadline])
+
+  return deadline !== null && deadline <= Date.now()
 }
 
 export function findLiveMarket(

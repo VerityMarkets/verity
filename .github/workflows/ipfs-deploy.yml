@@ -69,6 +69,7 @@ jobs:
         env:
           NODE_ENV: production
           VITE_NETWORK: ${{ steps.target.outputs.network }}
+          VITE_WALLETCONNECT_PROJECT_ID: ${{ vars.WALLETCONNECT_PROJECT_ID }}
 
       - name: Pin to IPFS via Pinata
         id: pinata

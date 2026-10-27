@@ -6,6 +6,8 @@ import { TradeHistory } from '@/components/portfolio/TradeHistory'
 import { DepositModal } from '@/components/portfolio/DepositModal'
 import { usePortfolioStore } from '@/stores/portfolioStore'
 import { useMarketStore } from '@/stores/marketStore'
+import { parseToken } from '@/lib/hyperliquid/encoding'
+import { useOutcomeResolver, markPrice } from '@/components/portfolio/useOutcomeResolver'
 
 type PortfolioTab = 'positions' | 'orders' | 'history'
 
@@ -37,12 +39,20 @@ export function PortfolioPage() {
     (spotAvailable['USDC'] ?? 0) +
     (quoteCoin !== 'USDC' ? (spotAvailable[quoteCoin] ?? 0) : 0)
 
+  // Settled holdings are marked at their payout, live ones at the mid.
+  const heldOutcomeIds = balances.flatMap((b) => {
+    const p = parseToken(b.coin)
+    return p ? [p.outcomeId] : []
+  })
+  const resolve = useOutcomeResolver(heldOutcomeIds)
+
   let portfolioValue = 0
   for (const b of balances) {
-    const midCoin = '#' + b.coin.slice(1)
-    const mid = mids[midCoin] ? parseFloat(mids[midCoin]) : 0
+    const p = parseToken(b.coin)
+    if (!p) continue
+    const mark = markPrice(p.side, mids['#' + b.coin.slice(1)], resolve(p.outcomeId)?.settleFraction)
     const sz = parseFloat(b.total)
-    portfolioValue += sz * mid
+    if (mark !== null && Number.isFinite(sz)) portfolioValue += sz * mark
   }
 
   if (!isConnected) {

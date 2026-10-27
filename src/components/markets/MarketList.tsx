@@ -52,6 +52,7 @@ export function MarketList({ category = 'trending' }: { category?: Category }) {
   const markets = useMarketStore((s) => s.markets)
   const loading = useMarketStore((s) => s.loading)
   const error = useMarketStore((s) => s.error)
+  const loadedOnce = useMarketStore((s) => s.spotMeta !== null)
   const getYesPrice = useMarketStore((s) => s.getYesPrice)
   const quotedSig = useMarketStore((s) => quotedSignature(s.markets, s.mids))
 
@@ -145,7 +146,9 @@ export function MarketList({ category = 'trending' }: { category?: Category }) {
     [],
   )
 
-  if (loading && markets.length === 0) {
+  // Before the first fetch resolves there is nothing to list yet (spotMeta is
+  // set by the first success), so show the skeleton instead of "no markets".
+  if (markets.length === 0 && !error && (loading || !loadedOnce)) {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {[...Array(6)].map((_, i) => (
@@ -159,7 +162,8 @@ export function MarketList({ category = 'trending' }: { category?: Category }) {
     )
   }
 
-  if (error) {
+  // A failed refetch keeps the list we already have.
+  if (error && markets.length === 0) {
     return (
       <div className="card p-8 text-center">
         <p className="text-red-400 text-sm mb-2">Failed to load markets</p>
