@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMarketStore } from '@/stores/marketStore'
-import { useOrderBookStore } from '@/stores/orderbookStore'
+import { useLiveBooks } from '@/hooks/useLiveBooks'
 import { SeriesCard } from './SeriesCard'
 import { groupBySeries, type Series } from '@/lib/series'
 import { parseExpiry } from '@/lib/marketFormat'
@@ -10,9 +10,7 @@ import type { Category } from './CategoryBar'
 
 const UNDERLYING_ORDER = ['BTC', 'ETH', 'SOL', 'HYPE']
 
-/** Series rendered per page. Each one opens an l2Book stream per row, and HL
- *  caps a client at 1000 subscriptions — with 400+ listed markets on testnet,
- *  rendering everything at once would blow past that and kill the socket. */
+/** Series rendered per page. */
 const PAGE_SIZE = 24
 const TRENDING_LIMIT = 50
 
@@ -120,31 +118,10 @@ export function MarketList({ category = 'trending' }: { category?: Category }) {
   )
   const visible = useMemo(() => ranked.slice(0, page * PAGE_SIZE), [ranked, page])
 
-  // Keep the Yes-side book of every *rendered* market live so cards can show
-  // real mids and flag markets nobody has quoted yet (allMids reports a 0.5
-  // placeholder for empty books). Only the current page is subscribed, and the
-  // diff below never tears down a coin that is still on screen.
-  const yesCoins = useMemo(
-    () => visible.flatMap((s) => s.rows.map((r) => r.market.yesCoin)),
-    [visible],
-  )
-  const subscribed = useRef<Set<string>>(new Set())
-  useEffect(() => {
-    const { subscribeBook, unsubscribeBook } = useOrderBookStore.getState()
-    const next = new Set(yesCoins)
-    for (const coin of next) if (!subscribed.current.has(coin)) subscribeBook(coin)
-    for (const coin of subscribed.current) if (!next.has(coin)) unsubscribeBook(coin)
-    subscribed.current = next
-  }, [yesCoins.join(',')])
-
-  useEffect(
-    () => () => {
-      const { unsubscribeBook } = useOrderBookStore.getState()
-      for (const coin of subscribed.current) unsubscribeBook(coin)
-      subscribed.current = new Set()
-    },
-    [],
-  )
+  // Cards need live books to show real mids and to flag markets nobody has
+  // quoted yet (allMids reports a 0.5 placeholder for empty books).
+  const listRef = useRef<HTMLDivElement>(null)
+  useLiveBooks(listRef, visible)
 
   // Before the first fetch resolves there is nothing to list yet (spotMeta is
   // set by the first success), so show the skeleton instead of "no markets".
@@ -189,7 +166,7 @@ export function MarketList({ category = 'trending' }: { category?: Category }) {
   // pack without leaving a tall card's neighbours floating over empty space.
   return (
     <>
-      <div className="columns-1 sm:columns-2 lg:columns-3 gap-4">
+      <div ref={listRef} className="columns-1 sm:columns-2 lg:columns-3 gap-4">
         {visible.map((s) => (
           <SeriesCard key={s.key} series={s} />
         ))}

@@ -33,9 +33,17 @@ function formatExpiry(expiry: string): string {
 interface SearchDropdownProps {
   className?: string
   placeholder?: string
+  autoFocus?: boolean
+  /** Called when the user picks a result or presses Escape. */
+  onClose?: () => void
 }
 
-export function SearchDropdown({ className = '', placeholder = 'Search markets...' }: SearchDropdownProps) {
+export function SearchDropdown({
+  className = '',
+  placeholder = 'Search markets...',
+  autoFocus = false,
+  onClose,
+}: SearchDropdownProps) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -74,6 +82,7 @@ export function SearchDropdown({ className = '', placeholder = 'Search markets..
     navigate(`/market/${outcomeId}`)
     setQuery('')
     setOpen(false)
+    onClose?.()
   }
 
   return (
@@ -83,6 +92,7 @@ export function SearchDropdown({ className = '', placeholder = 'Search markets..
       </svg>
       <input
         type="text"
+        autoFocus={autoFocus}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)
@@ -93,17 +103,19 @@ export function SearchDropdown({ className = '', placeholder = 'Search markets..
           if (e.key === 'Escape') {
             setOpen(false)
             ;(e.target as HTMLInputElement).blur()
+            onClose?.()
           }
         }}
         placeholder={placeholder}
-        className="w-full pl-9 pr-4 py-1.5 rounded-lg bg-surface-1 border border-white/5 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500/30"
+        // iOS zooms the page when a focused input is under 16px.
+        className="w-full pl-9 pr-4 py-1.5 rounded-lg bg-surface-1 border border-white/5 text-base md:text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500/30"
       />
 
-      {/* The header search input is narrow; a question member's title needs
+      {/* The desktop search input is narrow; a question member's title needs
           room ("Draw — Premier League Regular Season: MCI v BOU"), so the
           panel is allowed to grow past it. */}
       {open && results.length > 0 && (
-        <div className="absolute top-full left-0 right-0 min-w-[22rem] mt-1 bg-surface-1 border border-white/10 rounded-xl shadow-2xl z-50 max-h-80 overflow-y-auto">
+        <div className="absolute top-full left-0 right-0 md:min-w-[22rem] mt-1 bg-surface-1 border border-white/10 rounded-xl shadow-2xl z-50 max-h-80 overflow-y-auto">
           {results.map((m) => {
             const yesPct = Math.round(getYesPrice(m) * 100)
             return (

@@ -78,7 +78,10 @@ function SingleLayout({ series }: { series: Series }) {
 
 export function SeriesCard({ series }: { series: Series }) {
   return (
-    <div className="card p-4 hover:border-amber-500/20 transition-all break-inside-avoid mb-4">
+    <div
+      data-series={series.key}
+      className="card p-4 hover:border-amber-500/20 transition-all break-inside-avoid mb-4"
+    >
       <SeriesHeader series={series} />
       {series.kind === 'price' ? (
         <PriceLayout series={series} />

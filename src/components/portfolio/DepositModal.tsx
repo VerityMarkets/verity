@@ -13,6 +13,7 @@ import {
   nextNonce,
 } from '@/lib/hyperliquid/signing'
 import { postExchange } from '@/lib/hyperliquid/api'
+import type { SpotMeta } from '@/lib/hyperliquid/types'
 import toast from 'react-hot-toast'
 
 const BRIDGE_ADDRESS = IS_TESTNET
@@ -21,33 +22,39 @@ const BRIDGE_ADDRESS = IS_TESTNET
 
 const USDH_FAUCET_URL = 'https://app.hyperliquid-testnet.xyz/drip'
 
-/** Look up the USDH/USDC spot pair index from spotMeta. */
-function findSwapPairAssetId(
-  spotMeta: { universe: { tokens: [number, number]; name: string; index: number }[]; tokens: { name: string; index: number }[] } | null
-): number | null {
+interface SwapPair {
+  assetId: number
+  /** Decimals HL accepts in an order size, set by the pair's base token. */
+  szDecimals: number
+}
+
+/** Look up the USDH/USDC spot pair from spotMeta. */
+function findSwapPair(spotMeta: SpotMeta | null): SwapPair | null {
   if (!spotMeta) return null
-  const tokenNameMap = new Map<number, string>()
-  for (const t of spotMeta.tokens) tokenNameMap.set(t.index, t.name)
+  const tokens = new Map(spotMeta.tokens.map((t) => [t.index, t]))
   for (const pair of spotMeta.universe) {
-    const base = tokenNameMap.get(pair.tokens[0]) ?? ''
-    const quote = tokenNameMap.get(pair.tokens[1]) ?? ''
+    const base = tokens.get(pair.tokens[0])
+    const quote = tokens.get(pair.tokens[1])
     if (
-      (base === 'USDH' && quote === 'USDC') ||
-      (base === 'USDC' && quote === 'USDH')
+      (base?.name === 'USDH' && quote?.name === 'USDC') ||
+      (base?.name === 'USDC' && quote?.name === 'USDH')
     ) {
-      return 10000 + pair.index
+      return { assetId: 10000 + pair.index, szDecimals: base.szDecimals }
     }
   }
   return null
 }
 
-/** Floor to 6 dp via the decimal string: spot USDC balances carry 8 dp but
- *  usdClassTransfer is posted at 6 dp, and toFixed(6) can round ABOVE the
- *  balance (string-based so 8.2 does not become 8.199999). */
-function floor6(x: number): number {
+/** Floor to `dp` decimals via the decimal string: spot balances carry 8 dp,
+ *  and toFixed(dp) can round ABOVE the balance (string-based so 8.2 does not
+ *  become 8.199999). */
+function floorTo(x: number, dp: number): number {
   const [i, d = ''] = x.toFixed(8).split('.')
-  return parseFloat(`${i}.${d.slice(0, 6)}`)
+  return parseFloat(`${i}.${d.slice(0, dp)}`)
 }
+
+/** usdClassTransfer is posted at 6 dp. */
+const floor6 = (x: number) => floorTo(x, 6)
 
 type Tab = 'deposit' | 'withdraw'
 
@@ -83,8 +90,8 @@ export function DepositModal({ onClose, initialTab = 'deposit' }: { onClose: () 
   const quoteBalance = spotAvailable[quoteCoin] ?? 0
   const usdcBalance = spotAvailable['USDC'] ?? 0
   const needsSwap = quoteCoin !== 'USDC'
-  const swapPairAssetId = findSwapPairAssetId(spotMeta)
-  const swapAvailable = !!swapPairAssetId
+  const swapPair = findSwapPair(spotMeta)
+  const swapAvailable = !!swapPair
 
   // Arbitrum bridge deposits credit the *perps* clearinghouse; outcome markets
   // trade spot USDC; withdraw3 debits perps. In the unified/portfolio-margin
@@ -119,16 +126,18 @@ export function DepositModal({ onClose, initialTab = 'deposit' }: { onClose: () 
     if (amt > usdcBalance) return toast.error('Insufficient USDC balance')
     const signer = getSigner()
     if (!signer || !address) return toast.error('Wallet not connected')
-    if (!swapPairAssetId) return toast.error('Swap pair not found')
+    if (!swapPair) return toast.error('Swap pair not found')
+    const size = floorTo(amt, swapPair.szDecimals)
+    if (size <= 0) return toast.error(`Minimum swap is ${10 ** -swapPair.szDecimals}`)
 
     setSwapping(true)
     try {
-      const order = orderToWire(swapPairAssetId, true, 1.01, amt, false, 'Ioc')
+      const order = orderToWire(swapPair.assetId, true, 1.01, size, false, 'Ioc')
       const action = buildOrderAction([order])
       const nonce = nextNonce()
       const sig = await signL1Action(signer, action, nonce)
       await postExchange({ action, nonce, signature: sig })
-      toast.success(`Swapped ${amt} USDC → ${quoteCoin}`)
+      toast.success(`Swapped ${size} USDC → ${quoteCoin}`)
 
       setSwapAmount('')
     } catch (err) {
@@ -145,16 +154,18 @@ export function DepositModal({ onClose, initialTab = 'deposit' }: { onClose: () 
     if (amt > quoteBalance) return toast.error(`Insufficient ${quoteCoin} balance`)
     const signer = getSigner()
     if (!signer || !address) return toast.error('Wallet not connected')
-    if (!swapPairAssetId) return toast.error('Swap pair not found')
+    if (!swapPair) return toast.error('Swap pair not found')
+    const size = floorTo(amt, swapPair.szDecimals)
+    if (size <= 0) return toast.error(`Minimum swap is ${10 ** -swapPair.szDecimals}`)
 
     setWithdrawSwapping(true)
     try {
-      const order = orderToWire(swapPairAssetId, false, 0.99, amt, false, 'Ioc')
+      const order = orderToWire(swapPair.assetId, false, 0.99, size, false, 'Ioc')
       const action = buildOrderAction([order])
       const nonce = nextNonce()
       const sig = await signL1Action(signer, action, nonce)
       await postExchange({ action, nonce, signature: sig })
-      toast.success(`Swapped ${amt} ${quoteCoin} → USDC`)
+      toast.success(`Swapped ${size} ${quoteCoin} → USDC`)
 
       setWithdrawSwapAmount('')
     } catch (err) {

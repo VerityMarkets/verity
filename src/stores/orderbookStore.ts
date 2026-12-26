@@ -22,6 +22,8 @@ export interface BookData {
 interface OrderBookStore {
   books: Record<string, BookData | undefined>
   subscribeBook: (coin: string) => void
+  /** Stop the stream but keep the last snapshot. */
+  pauseBook: (coin: string) => void
   unsubscribeBook: (coin: string) => void
   unsubscribeAll: () => void
   getBids: (coin: string) => L2Level[]
@@ -66,6 +68,8 @@ export const useOrderBookStore = create<OrderBookStore>((set, get) => ({
       })
     })
   },
+
+  pauseBook: (coin: string) => hlWebSocket.unsubscribe(subId(coin)),
 
   unsubscribeBook: (coin: string) => {
     hlWebSocket.unsubscribe(subId(coin))

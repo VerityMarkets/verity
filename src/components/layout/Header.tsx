@@ -13,6 +13,7 @@ import { categories } from '@/categories'
 export function Header() {
   const [showDeposit, setShowDeposit] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
+  const [showSearch, setShowSearch] = useState(false)
   const accountMenuRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
@@ -60,7 +61,7 @@ export function Header() {
   return (
     <>
       <header className="glass sticky top-0 z-50 border-b border-white/5">
-        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-4">
+        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-2 md:gap-4">
           {/* Logo */}
           <Link to="/" className="flex items-center text-gray-100 shrink-0">
             <VerityWordmark className="h-5" />
@@ -100,15 +101,15 @@ export function Header() {
             Why Verity?
           </Link>
 
-          {/* Why Verity — mobile only (moves into right group) */}
+          {/* Why Verity — icon only on mobile, where the account buttons need the room */}
           <Link
             to="/about"
-            className="md:hidden flex items-center gap-1 text-sm text-blue-400 hover:text-blue-300 transition-colors shrink-0"
+            aria-label="Why Verity?"
+            className="md:hidden p-1.5 text-blue-400 hover:text-blue-300 transition-colors shrink-0"
           >
-            <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
               <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
             </svg>
-            Why Verity?
           </Link>
 
           {/* Right side */}
@@ -117,7 +118,7 @@ export function Header() {
               href="https://x.com/VerityMkts"
               target="_blank"
               rel="noopener noreferrer"
-              className="p-1.5 text-gray-500 hover:text-gray-300 transition-colors"
+              className="max-[359px]:hidden p-1.5 text-gray-500 hover:text-gray-300 transition-colors"
               aria-label="Follow on X"
             >
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
@@ -206,23 +207,43 @@ export function Header() {
           </div>
         </div>
 
-        {/* Categories — mobile, inside header */}
-        <div className="md:hidden max-w-7xl mx-auto flex items-center gap-1 px-4 pb-2 overflow-x-auto">
-          {categories.map((cat, i) => (
-            <span key={cat.id} className="contents">
-              {cat.dividerBefore && <span className="w-px h-4 bg-white/10 mx-1 shrink-0" />}
-              <button
-                onClick={() => selectCategory(cat.id)}
-                className={`${i === 0 ? 'pl-0 pr-3' : 'px-3'} py-1 text-sm font-medium whitespace-nowrap transition-colors ${
-                  activeCategory === cat.id && location.pathname === '/'
-                    ? 'text-amber-400'
-                    : 'text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                {cat.label}
-              </button>
-            </span>
-          ))}
+        {/* Categories and search — mobile, inside header */}
+        <div className="md:hidden max-w-7xl mx-auto flex items-center gap-2 px-4 pb-2">
+          {showSearch ? (
+            <SearchDropdown className="flex-1" autoFocus onClose={() => setShowSearch(false)} />
+          ) : (
+            <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+              {categories.map((cat, i) => (
+                <span key={cat.id} className="contents">
+                  {cat.dividerBefore && <span className="w-px h-4 bg-white/10 mx-1 shrink-0" />}
+                  <button
+                    onClick={() => selectCategory(cat.id)}
+                    className={`${i === 0 ? 'pl-0 pr-3' : 'px-3'} py-1 text-sm font-medium whitespace-nowrap transition-colors ${
+                      activeCategory === cat.id && location.pathname === '/'
+                        ? 'text-amber-400'
+                        : 'text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <button
+            onClick={() => setShowSearch((v) => !v)}
+            aria-label={showSearch ? 'Close search' : 'Search markets'}
+            className="shrink-0 p-2 -mr-2 text-gray-400 hover:text-gray-200 transition-colors"
+          >
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d={showSearch ? 'M6 18L18 6M6 6l12 12' : 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z'}
+              />
+            </svg>
+          </button>
         </div>
       </header>
 
