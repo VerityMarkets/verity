@@ -21,6 +21,11 @@ on:
           - testnet
           - mainnet
 
+# Every deploy signs with the same ENS key, so runs queue to avoid nonce clashes.
+concurrency:
+  group: ens-deploy
+  queue: max
+
 jobs:
   build-and-pin:
     runs-on: ubuntu-latest

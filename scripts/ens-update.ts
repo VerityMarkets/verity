@@ -19,6 +19,7 @@ import {
   createPublicClient,
   http,
   namehash,
+  parseGwei,
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { mainnet } from 'viem/chains'
@@ -26,6 +27,14 @@ import { encode } from '@ensdomains/content-hash'
 
 // ENS Registry (immutable address on mainnet)
 const ENS_REGISTRY = '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e' as const
+
+// Some RPCs suggest a zero tip, which block builders can ignore.
+const MIN_TIP = parseGwei('1')
+
+// Each attempt replaces the previous one at the same nonce with doubled fees.
+const MAX_ATTEMPTS = 4
+const ATTEMPT_TIMEOUT_MS = 90_000
+const POLL_INTERVAL_MS = 4_000
 
 const registryAbi = [
   {
@@ -111,21 +120,73 @@ async function main() {
   console.log(`  Contenthash: ${encoded}`)
   console.log(`  Submitting TX...`)
 
-  const txHash = await walletClient.writeContract({
-    address: resolver,
-    abi: resolverAbi,
-    functionName: 'setContenthash',
-    args: [node, encoded],
+  // The latest nonce, unlike the pending one, replaces a stuck transaction.
+  const nonce = await publicClient.getTransactionCount({
+    address: account.address,
+    blockTag: 'latest',
   })
 
-  console.log(`  TX submitted: ${txHash}`)
-  console.log(`  https://etherscan.io/tx/${txHash}`)
-  console.log(`  Waiting for confirmation (120s timeout)...`)
+  const hashes: `0x${string}`[] = []
 
-  const receipt = await publicClient.waitForTransactionReceipt({
-    hash: txHash,
-    timeout: 120_000,
-  })
+  const findReceipt = async () => {
+    for (const hash of hashes) {
+      const receipt = await publicClient.getTransactionReceipt({ hash }).catch(() => null)
+      if (receipt) return receipt
+    }
+    return null
+  }
+
+  const waitForReceipt = async () => {
+    const deadline = Date.now() + ATTEMPT_TIMEOUT_MS
+    while (Date.now() < deadline) {
+      const receipt = await findReceipt()
+      if (receipt) return receipt
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+    }
+    return findReceipt()
+  }
+
+  let receipt: Awaited<ReturnType<typeof findReceipt>> = null
+  let lastError: unknown
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS && !receipt; attempt++) {
+    try {
+      const fees = await publicClient.estimateFeesPerGas()
+      const baseFee = fees.maxFeePerGas - fees.maxPriorityFeePerGas
+      const tip = fees.maxPriorityFeePerGas > MIN_TIP ? fees.maxPriorityFeePerGas : MIN_TIP
+      const bump = 2n ** BigInt(attempt)
+
+      const txHash = await walletClient.writeContract({
+        address: resolver,
+        abi: resolverAbi,
+        functionName: 'setContenthash',
+        args: [node, encoded],
+        nonce,
+        maxPriorityFeePerGas: tip * bump,
+        maxFeePerGas: (baseFee * 2n + tip) * bump,
+      })
+
+      hashes.push(txHash)
+      console.log(`  TX submitted (attempt ${attempt + 1}/${MAX_ATTEMPTS}, nonce ${nonce}): ${txHash}`)
+      console.log(`  https://etherscan.io/tx/${txHash}`)
+    } catch (err) {
+      // A send can fail because an earlier attempt was just mined.
+      lastError = err
+      console.warn(`  Attempt ${attempt + 1} not sent: ${err instanceof Error ? err.message : err}`)
+    }
+
+    // The wait also spaces out retries when nothing was sent.
+    receipt = await waitForReceipt()
+  }
+
+  if (!receipt) {
+    throw new Error(`No transaction confirmed after ${MAX_ATTEMPTS} attempts`, { cause: lastError })
+  }
+
+  if (receipt.status !== 'success') {
+    throw new Error(`Transaction ${receipt.transactionHash} reverted`)
+  }
+
   console.log(`  Confirmed in block ${receipt.blockNumber}`)
   console.log(``)
   console.log(`Done! ${domain} now points to ipfs://${cid}`)
